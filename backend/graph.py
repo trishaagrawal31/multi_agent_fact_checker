@@ -2,8 +2,10 @@ import json
 import os
 import re
 from functools import lru_cache
+from pathlib import Path
 from typing import TypedDict
 
+from dotenv import load_dotenv
 from langchain_groq import ChatGroq
 from langgraph.graph import END, StateGraph
 
@@ -16,6 +18,9 @@ from schemas import (
     SubclaimSet,
 )
 from verification_gate import gather_and_verify_evidence
+
+
+load_dotenv(Path(__file__).with_name(".env"))
 
 
 DECOMPOSER_PROSECUTOR_MODEL = "openai/gpt-oss-20b"

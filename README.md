@@ -60,13 +60,16 @@ Open two terminals from the project root.
 
 ```powershell
 cd backend
+if (-not (Test-Path .env)) { Copy-Item .env.example .env }
+notepad .env
 py -3 -m venv .venv
 .\.venv\Scripts\Activate.ps1
 python -m pip install --upgrade pip
 pip install -r requirements.txt
-$env:GROQ_API_KEY = "YOUR_GROQ_API_KEY"
 uvicorn main:app --reload --host 127.0.0.1 --port 8000
 ```
+
+In the Notepad window, replace the example value with your Groq API key, save, and close the file. The backend loads `backend/.env` automatically on startup. Keep this file private; it is ignored by Git.
 
 If PowerShell blocks virtual-environment activation, see Microsoft's documentation for the execution policy, or run the environment's Python directly at `.venv\Scripts\python.exe`.
 
@@ -74,13 +77,16 @@ If PowerShell blocks virtual-environment activation, see Microsoft's documentati
 
 ```bash
 cd backend
+cp -n .env.example .env
+nano .env
 python3 -m venv .venv
 source .venv/bin/activate
 python -m pip install --upgrade pip
 pip install -r requirements.txt
-export GROQ_API_KEY="YOUR_GROQ_API_KEY"
 uvicorn main:app --reload --host 127.0.0.1 --port 8000
 ```
+
+In the editor, replace the example value with your Groq API key and save. The backend loads `backend/.env` automatically on startup. Keep this file private; it is ignored by Git.
 
 The API health check is at `http://127.0.0.1:8000/api/health`. Interactive API documentation is at `http://127.0.0.1:8000/docs`.
 
@@ -119,6 +125,7 @@ The response is `text/event-stream`. Each `data:` message contains either a full
 backend/
   graph.py              LangGraph nodes and debate state machine
   main.py               FastAPI API and SSE endpoint
+  .env.example          Safe template for local backend secrets
   requirements.txt      Python dependencies
   schemas.py            Pydantic data contracts
   verification_gate.py  Web search, deduplication, domain tiers, and local NLI
