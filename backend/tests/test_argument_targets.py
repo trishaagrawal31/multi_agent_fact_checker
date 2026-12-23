@@ -1,8 +1,9 @@
 import unittest
+from unittest.mock import patch
 
 from pydantic import ValidationError
 
-from graph import _argument_schema, _target_candidates
+from graph import DEFENDER_MODEL, _argument_schema, _chat, _target_candidates
 from schemas import EvidenceNode
 
 
@@ -66,6 +67,13 @@ class ArgumentTargetTests(unittest.TestCase):
                 thesis="No target is eligible yet.",
                 target_evidence_id="EV-1",
             )
+
+    def test_defender_model_output_is_capped_below_groq_rate_limit(self) -> None:
+        _chat.cache_clear()
+        self.addCleanup(_chat.cache_clear)
+        with patch.dict("os.environ", {"GROQ_API_KEY": "test-key"}):
+            defender = _chat(DEFENDER_MODEL, 0.2)
+        self.assertEqual(defender.max_tokens, 800)
 
 
 if __name__ == "__main__":

@@ -50,7 +50,13 @@ def _chat(model: str, temperature: float) -> ChatGroq:
     if not api_key:
         raise RuntimeError("GROQ_API_KEY is required to run the debate.")
     # Offline alternative: replace ChatGroq(...) with ChatOllama(model="llama3.1", temperature=temperature).
-    return ChatGroq(model=model, temperature=temperature, api_key=api_key)
+    max_tokens = 800 if model == DEFENDER_MODEL else None
+    return ChatGroq(
+        model=model,
+        temperature=temperature,
+        api_key=api_key,
+        max_tokens=max_tokens,
+    )
 
 
 def _validate_model_prose(pool: dict[str, EvidenceNode], *values: str) -> None:
