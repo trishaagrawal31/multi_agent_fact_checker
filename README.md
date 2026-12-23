@@ -43,7 +43,7 @@ Model availability, provider quotas, and free-tier terms can change. Check that 
 
 ## Requirements
 
-- Python 3.10 or later
+- Python 3.12 recommended for the local CPU PyTorch/NLI setup
 - Node.js compatible with the installed Next.js version (Node.js 20.9 or later recommended)
 - Internet access for Groq inference, web search, and the initial NLI model download
 - A Groq API key
@@ -62,7 +62,7 @@ Open two terminals from the project root.
 cd backend
 if (-not (Test-Path .env)) { Copy-Item .env.example .env }
 notepad .env
-py -3 -m venv .venv
+py -3.12 -m venv .venv
 .\.venv\Scripts\Activate.ps1
 python -m pip install --upgrade pip
 pip install -r requirements.txt
@@ -79,7 +79,7 @@ If PowerShell blocks virtual-environment activation, see Microsoft's documentati
 cd backend
 cp -n .env.example .env
 nano .env
-python3 -m venv .venv
+python3.12 -m venv .venv
 source .venv/bin/activate
 python -m pip install --upgrade pip
 pip install -r requirements.txt
@@ -87,6 +87,8 @@ uvicorn main:app --reload --host 127.0.0.1 --port 8000
 ```
 
 In the editor, replace the example value with your Groq API key and save. The backend loads `backend/.env` automatically on startup. Keep this file private; it is ignored by Git.
+
+The PyTorch requirement is capped below `2.16` because the Transformers DeBERTa model currently uses `torch.jit.script`. If you already created the backend virtual environment with Python 3.14 or installed PyTorch 2.16+, recreate that environment with Python 3.12 and reinstall `backend/requirements.txt`.
 
 The API health check is at `http://127.0.0.1:8000/api/health`. Interactive API documentation is at `http://127.0.0.1:8000/docs`.
 
