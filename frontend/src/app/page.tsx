@@ -50,6 +50,10 @@ export default function HomePage() {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ claim: trimmedClaim }),
+        }).catch(() => {
+          throw new Error(
+            `Can't reach the backend at ${API_URL}. Make sure it is running, then try again.`,
+          );
         });
         if (!response.ok) {
           throw new Error(`The debate request failed (${response.status}).`);

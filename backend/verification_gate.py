@@ -1,12 +1,17 @@
+import logging
 from functools import lru_cache
 from urllib.parse import urlsplit
 
 from ddgs import DDGS
+from ddgs.exceptions import DDGSException
 from transformers import pipeline
 
 from schemas import AgentName, EvidenceNode
 
 
+logger = logging.getLogger(__name__)
+
+SEARCH_ATTEMPTS = 3
 NLI_MODEL = "MoritzLaurer/DeBERTa-v3-base-mnli-fever-anli"
 PRIMARY_DOMAINS = {
     "gov",
@@ -93,6 +98,17 @@ def _nli_result(premise: str, hypothesis: str) -> tuple[str, dict[str, float]]:
     return max(scores, key=scores.__getitem__), scores
 
 
+def _search(query: str) -> list[dict]:
+    """Search the web; a query that finds nothing must not end the debate."""
+    for attempt in range(1, SEARCH_ATTEMPTS + 1):
+        try:
+            # Each call tries the search engines in a new random order.
+            return DDGS().text(query, max_results=2)
+        except DDGSException as exc:
+            logger.warning("Search failed (attempt %d): %s", attempt, exc)
+    return []
+
+
 def gather_and_verify_evidence(
     queries: list[str],
     claims: list[str],
@@ -104,8 +120,7 @@ def gather_and_verify_evidence(
     known_urls = {node.url.rstrip("/") for node in updated_pool.values()}
 
     for query in queries:
-        results = DDGS().text(query, max_results=2)
-        for result in results:
+        for result in _search(query):
             url = str(result.get("href") or result.get("url") or "").strip()
             quote = str(result.get("body") or result.get("snippet") or "").strip()
             domain = _normalize_domain(url)

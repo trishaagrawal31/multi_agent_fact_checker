@@ -1,11 +1,13 @@
 import json
+import logging
 import os
 import re
 from functools import lru_cache
 from pathlib import Path
-from typing import Literal, Optional, TypedDict
+from typing import Any, Callable, Literal, Optional, TypedDict
 
 from dotenv import load_dotenv
+from groq import BadRequestError
 from langchain_groq import ChatGroq
 from langgraph.graph import END, StateGraph
 from pydantic import create_model
@@ -22,6 +24,9 @@ from verification_gate import gather_and_verify_evidence
 
 
 load_dotenv(Path(__file__).with_name(".env"))
+logger = logging.getLogger(__name__)
+
+MAX_MODEL_ATTEMPTS = 3
 
 
 DECOMPOSER_PROSECUTOR_MODEL = "openai/gpt-oss-20b"
@@ -59,10 +64,60 @@ def _chat(model: str, temperature: float) -> ChatGroq:
     )
 
 
+def _clean_prose(value: str, pool: dict[str, EvidenceNode]) -> str:
+    """Swap links and domain names for evidence IDs so prose has no raw URLs."""
+    ids_by_domain: dict[str, str] = {}
+    for item in pool.values():
+        ids_by_domain.setdefault(item.domain, item.id)
+
+    def replace(match: re.Match[str]) -> str:
+        text = match.group(0)
+        link = text.rstrip(".,;:!?)]}\"'")
+        trailing = text[len(link) :]
+        has_prefix = link.lower().startswith(("http://", "https://", "www."))
+        host = re.sub(r"^https?://", "", link.lower()).split("/")[0]
+        evidence_id = ids_by_domain.get(host.removeprefix("www."))
+        if evidence_id:
+            return evidence_id + trailing
+        # "sentence.Next" is a missing space, not a domain.
+        if not has_prefix and re.search(r"\.[A-Z][a-z]*$", link):
+            return text.replace(".", ". ", 1)
+        return "[link removed]" + trailing
+
+    return URL_PATTERN.sub(replace, value)
+
+
+def _invoke_validated(
+    model: Any,
+    messages: list[tuple[str, str]],
+    validate: Callable[[Any], Any],
+) -> Any:
+    """Ask again, with the reason, when a model reply is malformed or ungrounded."""
+    attempt_messages = messages
+    for attempt in range(1, MAX_MODEL_ATTEMPTS + 1):
+        try:
+            result = model.invoke(attempt_messages)
+            if result is None:
+                raise ValueError("The model returned no structured output.")
+            return validate(result)
+        # Pydantic and output-parser errors are ValueErrors. Groq reports
+        # output that does not match the schema as a 400.
+        except (ValueError, BadRequestError) as exc:
+            if attempt == MAX_MODEL_ATTEMPTS:
+                raise
+            logger.warning("Model reply rejected (attempt %d): %s", attempt, exc)
+            attempt_messages = [
+                *messages,
+                (
+                    "human",
+                    "Your previous reply was rejected. Correct this and reply "
+                    f"again: {str(exc)[:500]}",
+                ),
+            ]
+
+
 def _validate_model_prose(pool: dict[str, EvidenceNode], *values: str) -> None:
     for value in values:
-        if URL_PATTERN.search(value):
-            raise ValueError("Model prose must not contain raw URLs; use evidence IDs.")
         unknown_ids = set(EVIDENCE_ID_PATTERN.findall(value)) - set(pool)
         if unknown_ids:
             raise ValueError(
@@ -127,7 +182,15 @@ def decompose_node(state: GraphState) -> dict[str, list[str]]:
     model = _chat(DECOMPOSER_PROSECUTOR_MODEL, 0.2).with_structured_output(
         SubclaimSet
     )
-    result: SubclaimSet = model.invoke(
+
+    def check_subclaims(result: SubclaimSet) -> list[str]:
+        subclaims = [item.strip() for item in result.subclaims if item.strip()]
+        if not subclaims:
+            raise ValueError("Claim decomposition returned no usable subclaims.")
+        return subclaims
+
+    subclaims = _invoke_validated(
+        model,
         [
             (
                 "system",
@@ -135,11 +198,9 @@ def decompose_node(state: GraphState) -> dict[str, list[str]]:
                 "falsifiable subclaims. Do not add assumptions or include URLs.",
             ),
             ("human", state["raw_claim"]),
-        ]
+        ],
+        check_subclaims,
     )
-    subclaims = [item.strip() for item in result.subclaims if item.strip()]
-    if not subclaims:
-        raise ValueError("Claim decomposition returned no usable subclaims.")
     return {"subclaims": subclaims[:3]}
 
 
@@ -159,7 +220,15 @@ def _run_agent(state: GraphState, agent: str) -> dict:
         f"- {item}" for item in state.get("subclaims") or [state["raw_claim"]]
     )
     query_chain = llm.with_structured_output(SearchQueries)
-    queries_result: SearchQueries = query_chain.invoke(
+
+    def check_queries(result: SearchQueries) -> list[str]:
+        queries = [query.strip() for query in result.queries if query.strip()]
+        if not queries:
+            raise ValueError(f"{agent} produced no usable search queries.")
+        return queries
+
+    queries = _invoke_validated(
+        query_chain,
         [
             (
                 "system",
@@ -171,11 +240,9 @@ def _run_agent(state: GraphState, agent: str) -> dict:
                 "human",
                 f"Investigate from the {agent} perspective:\n{claim_text}",
             ),
-        ]
+        ],
+        check_queries,
     )
-    queries = [query.strip() for query in queries_result.queries if query.strip()]
-    if not queries:
-        raise ValueError(f"{agent} produced no usable search queries.")
 
     pool = gather_and_verify_evidence(
         queries=queries,
@@ -183,13 +250,43 @@ def _run_agent(state: GraphState, agent: str) -> dict:
         evidence_pool=state.get("evidence_pool", {}),
         submitted_by=agent,
     )
+    if not pool and agent == "defender":
+        raise RuntimeError(
+            "Web search returned no sources for this claim. "
+            "Wait a minute and try again, or reword the claim."
+        )
     round_num = state.get("round_num", 0)
     target_candidates = _target_candidates(pool, agent, round_num)
     target_ids = [evidence.id for evidence in target_candidates]
     argument_model = llm.with_structured_output(
         _argument_schema(agent, round_num, target_ids)
     )
-    argument: DebateArgument = argument_model.invoke(
+
+    def check_argument(argument: DebateArgument) -> DebateArgument:
+        if argument.agent != agent or argument.round_num != round_num:
+            raise ValueError(
+                f"agent must be {agent!r} and round_num must be {round_num}."
+            )
+        flaw = argument.fallacy_or_flaw
+        argument = argument.model_copy(
+            update={
+                "thesis": _clean_prose(argument.thesis, pool),
+                "fallacy_or_flaw": _clean_prose(flaw, pool) if flaw else flaw,
+            }
+        )
+        _validate_model_prose(pool, argument.thesis, argument.fallacy_or_flaw or "")
+        if not _valid_evidence_ids(argument.supporting_evidence_ids, pool):
+            raise ValueError(
+                "The model cited an evidence ID that is not in the evidence pool."
+            )
+        if argument.target_evidence_id and argument.target_evidence_id not in target_ids:
+            raise ValueError(
+                "The model targeted an evidence ID outside the allowed opponent sources."
+            )
+        return argument
+
+    argument: DebateArgument = _invoke_validated(
+        argument_model,
         [
             (
                 "system",
@@ -228,22 +325,9 @@ def _run_agent(state: GraphState, agent: str) -> dict:
                     }
                 ),
             ),
-        ]
+        ],
+        check_argument,
     )
-
-    if argument.agent != agent or argument.round_num != round_num:
-        raise ValueError("The model returned an argument for the wrong agent or round.")
-    _validate_model_prose(
-        pool,
-        argument.thesis,
-        argument.fallacy_or_flaw or "",
-    )
-    if not _valid_evidence_ids(argument.supporting_evidence_ids, pool):
-        raise ValueError("The model cited an evidence ID that is not in the evidence pool.")
-    if argument.target_evidence_id and argument.target_evidence_id not in target_ids:
-        raise ValueError(
-            "The model targeted an evidence ID outside the allowed opponent sources."
-        )
 
     if argument.target_evidence_id and argument.fallacy_or_flaw:
         target = pool[argument.target_evidence_id]
@@ -275,7 +359,26 @@ def route_after_defender(state: GraphState) -> str:
 def judge_node(state: GraphState) -> dict[str, JudgeVerdict]:
     pool = state.get("evidence_pool", {})
     model = _chat(JUDGE_MODEL, 0.0).with_structured_output(JudgeVerdict)
-    verdict: JudgeVerdict = model.invoke(
+
+    def check_verdict(verdict: JudgeVerdict) -> JudgeVerdict:
+        prose_fields = (
+            "executive_summary",
+            "prosecutor_strengths_and_flaws",
+            "defender_strengths_and_flaws",
+        )
+        cleaned = {
+            field: _clean_prose(getattr(verdict, field), pool)
+            for field in prose_fields
+        }
+        _validate_model_prose(pool, *cleaned.values())
+        if not _valid_evidence_ids(verdict.decisive_evidence_ids, pool):
+            raise ValueError(
+                "The judge cited an evidence ID that is not in the evidence pool."
+            )
+        return verdict.model_copy(update=cleaned)
+
+    verdict: JudgeVerdict = _invoke_validated(
+        model,
         [
             (
                 "system",
@@ -300,16 +403,9 @@ def judge_node(state: GraphState) -> dict[str, JudgeVerdict]:
                     }
                 ),
             ),
-        ]
+        ],
+        check_verdict,
     )
-    _validate_model_prose(
-        pool,
-        verdict.executive_summary,
-        verdict.prosecutor_strengths_and_flaws,
-        verdict.defender_strengths_and_flaws,
-    )
-    if not _valid_evidence_ids(verdict.decisive_evidence_ids, pool):
-        raise ValueError("The judge cited an evidence ID that is not in the evidence pool.")
     return {"verdict": verdict}
 
 
