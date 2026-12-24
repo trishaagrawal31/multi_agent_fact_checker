@@ -150,3 +150,7 @@ frontend/src/
 | The site can't reach the backend | Check that the backend is running, then try again |
 | `GROQ_API_KEY is required` | Add your key to `backend/.env` and restart |
 | The scoring model fails to load | Recreate `backend/.venv` with Python 3.12, then reinstall the requirements |
+
+## License
+
+Released under the [MIT License](LICENSE).
