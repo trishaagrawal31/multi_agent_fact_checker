@@ -107,6 +107,20 @@ For macOS/Linux, use `export NEXT_PUBLIC_API_URL="http://127.0.0.1:8000"` instea
 
 Open `http://localhost:3000`, enter a claim, and select **Run Adversarial Debate**. Select an evidence card to open its quote, source link, NLI score breakdown, and critiques.
 
+## Command line
+
+After the one-time setup above, use `factcheck` from the project root instead of opening two terminals:
+
+```powershell
+.\factcheck start                             # start both servers and open the site
+.\factcheck check "The Earth is flat."        # check one claim in the terminal
+.\factcheck test                              # backend tests and frontend type check
+```
+
+`start` uses ports 8000 and 3000, reuses servers that are already running, and stops the ones it started on Ctrl+C. Add `--no-browser` to skip opening the site. `check` needs no servers but uses Groq quota; `test` does not.
+
+On macOS/Linux, run `python3 cli.py` in place of `.\factcheck`.
+
 ## API
 
 ### `POST /api/debate/stream`
@@ -124,6 +138,8 @@ The response is `text/event-stream`. Each `data:` message contains either a full
 ## Project layout
 
 ```text
+cli.py                  Command line: start, check, and test
+factcheck.cmd           Windows launcher for cli.py
 backend/
   graph.py              LangGraph nodes and debate state machine
   main.py               FastAPI API and SSE endpoint
