@@ -36,6 +36,8 @@ URL_PATTERN = re.compile(
     r"(?:\b(?:https?://|www\.)\S+|\b(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}(?:/\S*)?)",
     re.IGNORECASE,
 )
+# Models sometimes write IDs with a typographic hyphen or dash.
+ID_DASH_PATTERN = re.compile(r"\bEV[\u2010-\u2015\u2212](?=\d)")
 EVIDENCE_ID_PATTERN = re.compile(r"\bEV-\d+\b")
 
 
@@ -84,7 +86,7 @@ def _clean_prose(value: str, pool: dict[str, EvidenceNode]) -> str:
             return text.replace(".", ". ", 1)
         return "[link removed]" + trailing
 
-    return URL_PATTERN.sub(replace, value)
+    return URL_PATTERN.sub(replace, ID_DASH_PATTERN.sub("EV-", value))
 
 
 def _invoke_validated(

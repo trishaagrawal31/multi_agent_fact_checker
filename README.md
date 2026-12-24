@@ -2,9 +2,9 @@
 
 [![CI](https://github.com/trishaagrawal31/multi_agent_fact_checker/actions/workflows/ci.yml/badge.svg)](https://github.com/trishaagrawal31/multi_agent_fact_checker/actions/workflows/ci.yml)
 
-A multi-agent fact-checker that argues both sides of a claim before reaching a verdict. A prosecutor and a defender search the web for evidence, a local language-inference model scores each source against the claim, and a judge weighs the result. The debate appears live as an interactive graph, with every source one click away.
+A multi-agent fact-checker that argues both sides of a claim before reaching a verdict. A prosecutor and a defender search the web for evidence, a local language-inference model scores each source against the claim, and a judge weighs the result. The debate appears live, with every source one click away.
 
-![Debate graph for the claim that the Great Wall of China is visible from space, ending in a Refuted verdict](docs/screenshot.png)
+![Result page for the claim that the Great Wall of China is visible from space: Refuted, with 97% confidence](docs/screenshot.png)
 
 > [!IMPORTANT]
 > Use this as decision support, not as an authority. Search snippets can be incomplete or out of date, and model scores are estimates. Open the linked sources before relying on a verdict.
@@ -14,7 +14,7 @@ A multi-agent fact-checker that argues both sides of a claim before reaching a v
 - **Two-sided debate:** two rounds, with cross-examination of the opponent's sources in the second.
 - **Traceable evidence:** agents must cite registered evidence IDs. References to evidence that does not exist are rejected.
 - **Independent scoring:** a DeBERTa model running on your CPU labels each source as supporting, contradicting or neutral.
-- **Live results:** each step streams to the graph as it finishes.
+- **Live results:** each step appears as it finishes, as a side-by-side debate or an interactive graph.
 - **Command line:** start the app, check a claim or run the tests with one command.
 
 ## How it works
@@ -28,7 +28,7 @@ flowchart TD
     D -->|After round 2| E[Judge: verdict and confidence]
 ```
 
-The backend is a [LangGraph](https://github.com/langchain-ai/langgraph) state machine behind a FastAPI endpoint. It streams the debate state to a Next.js frontend, which draws the graph with React Flow.
+The backend is a [LangGraph](https://github.com/langchain-ai/langgraph) state machine behind a FastAPI endpoint. It streams the debate state to a Next.js frontend, which shows it as a transcript and, using React Flow, as a graph.
 
 | Role | Model or service |
 | --- | --- |
@@ -96,7 +96,7 @@ Run these from the project root. On macOS and Linux, replace `.\factcheck` with 
 | `.\factcheck check "The Earth is flat."` | Checks one claim in the terminal. |
 | `.\factcheck test` | Runs the backend tests and the frontend type check. |
 
-On the site, select an evidence card to see its quote, link, scores and any challenges raised against it.
+On the site, select any source or evidence ID to see its quote, link, scores and any challenges raised against it.
 
 Specific, checkable statements work best. Opinions have no factual answer to find.
 
@@ -130,7 +130,8 @@ backend/
   tests/                  Unit tests
 frontend/src/
   app/                    Page, layout and styles
-  components/             Debate graph and evidence cards
+  components/             Verdict, debate, sources and graph
+  lib/                    Shared labels and colours
   types/                  Shared types
 ```
 

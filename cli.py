@@ -88,7 +88,7 @@ def start(args: argparse.Namespace) -> int:
     require_backend()
     node = require_frontend()
     health = f"{API_URL}/api/health"
-    site_marker = "Debate before you decide"
+    site_marker = "Check a claim from both sides"
     services = [
         (
             "Backend",

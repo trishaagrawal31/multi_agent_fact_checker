@@ -1,54 +1,29 @@
 "use client";
 
 import { Handle, Position, type NodeProps } from "@xyflow/react";
-import type { EvidenceNode as Evidence } from "@/types/debate";
-
-export type EvidenceNodeData = Evidence;
-
-const labelClass: Record<Evidence["nli_label"], string> = {
-  entailment: "bg-emerald-500/15 text-emerald-300",
-  contradiction: "bg-rose-500/15 text-rose-300",
-  neutral: "bg-slate-500/20 text-slate-300",
-};
-
-const tierClass: Record<Evidence["domain_tier"], string> = {
-  "Tier-1 Primary": "text-cyan-300",
-  "Tier-2 Secondary/News": "text-amber-300",
-  "Tier-3 General": "text-slate-400",
-};
+import { AGENT, STANCE, stanceScore, TIER } from "@/lib/labels";
+import type { EvidenceNode } from "@/types/debate";
 
 export default function EvidenceNodeCard({
   data,
-}: NodeProps & { data: EvidenceNodeData }) {
-  const score = data.nli_scores[data.nli_label] ?? 0;
-  const agentBorder =
-    data.submitted_by === "prosecutor"
-      ? "border-rose-500/80"
-      : "border-emerald-500/80";
-
+}: NodeProps & { data: EvidenceNode }) {
+  const stance = STANCE[data.nli_label];
   return (
     <div
-      className={`w-[250px] rounded-xl border-2 ${agentBorder} bg-slate-900 px-4 py-3 shadow-xl`}
+      className={`w-[250px] rounded-md border-2 bg-ground px-4 py-3 text-ink ${AGENT[data.submitted_by].border}`}
     >
-      <Handle type="target" position={Position.Top} className="!bg-slate-400" />
-      <div className="flex items-start justify-between gap-2">
-        <span className="font-mono text-sm font-bold text-white">{data.id}</span>
-        <span
-          className={`rounded-full px-2 py-1 text-[10px] font-bold uppercase ${labelClass[data.nli_label]}`}
-        >
-          {data.nli_label} {Math.round(score * 100)}%
+      <Handle type="target" position={Position.Top} />
+      <div className="flex justify-between gap-2 text-sm font-semibold">
+        <span>{data.id}</span>
+        <span className={stance.text}>
+          {stance.name} {stanceScore(data)}
         </span>
       </div>
-      <p className="mt-2 truncate text-xs text-slate-200" title={data.domain}>
+      <p className="mt-1 truncate" title={data.domain}>
         {data.domain}
       </p>
-      <p className={`mt-1 text-[10px] font-semibold ${tierClass[data.domain_tier]}`}>
-        {data.domain_tier}
-      </p>
-      <p className="mt-2 text-[10px] capitalize text-slate-500">
-        {data.submitted_by}
-      </p>
-      <Handle type="source" position={Position.Bottom} className="!bg-slate-400" />
+      <p className="text-sm text-muted">{TIER[data.domain_tier]}</p>
+      <Handle type="source" position={Position.Bottom} />
     </div>
   );
 }

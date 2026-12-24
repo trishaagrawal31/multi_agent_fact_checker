@@ -37,6 +37,12 @@ class CleanProseTests(unittest.TestCase):
             "See [link removed].",
         )
 
+    def test_typographic_hyphens_in_ids_are_normalized(self) -> None:
+        self.assertEqual(
+            _clean_prose("See EV\u20111 and EV\u20139.", nasa_pool()),
+            "See EV-1 and EV-9.",
+        )
+
     def test_missing_space_between_sentences_is_not_a_link(self) -> None:
         self.assertEqual(
             _clean_prose("It is false.The wall is narrow.", nasa_pool()),

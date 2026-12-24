@@ -3,7 +3,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import dagre from "dagre";
 import {
-  Background,
   Controls,
   Handle,
   MarkerType,
@@ -17,18 +16,19 @@ import {
   type ReactFlowInstance,
 } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
+import { AGENT, percent, VERDICT_FIELD } from "@/lib/labels";
 import type {
+  AgentName,
   DebateState,
   EvidenceNode as Evidence,
 } from "@/types/debate";
 import EvidenceNodeCard from "./EvidenceNodeCard";
 
-type ClaimData = { claim: string; subclaims: string[] };
+type ClaimData = { claim: string };
 type ArgumentData = {
-  agent: string;
+  agent: AgentName;
   round: number;
   thesis: string;
-  flaw: string | null;
 };
 type VerdictData = NonNullable<DebateState["verdict"]>;
 type GraphNodeData =
@@ -38,77 +38,37 @@ type GraphNodeData =
   | (Evidence & Record<string, unknown>);
 type GraphNode = Node<GraphNodeData>;
 
-const targetHandle = (
-  <Handle type="target" position={Position.Top} className="!bg-slate-400" />
-);
-const sourceHandle = (
-  <Handle type="source" position={Position.Bottom} className="!bg-slate-400" />
-);
-
 const nodeTypes = {
   evidence: EvidenceNodeCard,
   claim: ({ data }: { data: ClaimData }) => (
-    <div className="w-[330px] rounded-2xl border border-indigo-400/70 bg-indigo-950/90 p-5 shadow-xl">
-      {sourceHandle}
-      <div className="text-[10px] font-bold uppercase tracking-[0.2em] text-indigo-300">
-        Claim under review
-      </div>
-      <p className="mt-2 text-sm font-semibold leading-6 text-white">{data.claim}</p>
-      {data.subclaims.length > 0 && (
-        <div className="mt-3 border-t border-indigo-400/20 pt-3">
-          <div className="mb-1 text-[10px] uppercase tracking-wider text-indigo-300">
-            Atomic subclaims
-          </div>
-          <ul className="space-y-1 text-xs text-indigo-100/80">
-            {data.subclaims.map((item, index) => (
-              <li key={`${index}-${item}`}>{index + 1}. {item}</li>
-            ))}
-          </ul>
-        </div>
-      )}
+    <div className="w-[330px] rounded-md bg-ink p-5 text-ground">
+      <Handle type="source" position={Position.Bottom} />
+      <div className="text-sm">Claim</div>
+      <p className="mt-1 text-lg font-bold leading-snug">{data.claim}</p>
     </div>
   ),
   argument: ({ data }: { data: ArgumentData }) => (
-    <div
-      className={`w-[290px] rounded-xl border p-4 shadow-lg ${
-        data.agent === "prosecutor"
-          ? "border-rose-500/60 bg-rose-950/70"
-          : "border-emerald-500/60 bg-emerald-950/70"
-      }`}
-    >
-      {targetHandle}
-      {sourceHandle}
-      <div className="text-[10px] font-bold uppercase tracking-widest text-slate-300">
-        {data.agent} · round {data.round + 1}
+    <div className={`w-[290px] rounded-md border bg-raised p-4 text-ink ${AGENT[data.agent].border}`}>
+      <Handle type="target" position={Position.Top} />
+      <Handle type="source" position={Position.Bottom} />
+      <div className={`font-bold ${AGENT[data.agent].text}`}>
+        {AGENT[data.agent].name}, round {data.round + 1}
       </div>
-      <p className="mt-2 text-xs leading-5 text-white">{data.thesis}</p>
-      {data.flaw && <p className="mt-2 text-[10px] text-amber-200">{data.flaw}</p>}
+      <p className="mt-1 line-clamp-6 text-sm leading-relaxed">{data.thesis}</p>
     </div>
   ),
   verdict: ({ data }: { data: VerdictData }) => (
-    <div className="w-[380px] rounded-2xl border border-violet-400/70 bg-violet-950/90 p-5 shadow-2xl">
-      {targetHandle}
-      <div className="flex items-center justify-between gap-3">
-        <span className="text-[10px] font-bold uppercase tracking-[0.2em] text-violet-300">
-          Judge verdict
-        </span>
-        <span className="rounded-full bg-violet-400/15 px-3 py-1 text-xs font-bold text-violet-100">
-          {data.overall_rating}
-        </span>
-      </div>
-      <p className="mt-3 text-sm leading-6 text-white">{data.executive_summary}</p>
-      <div className="mt-3 flex flex-wrap items-center gap-2">
-        <span className="text-xs text-violet-200">
-          {Math.round(data.confidence_score * 100)}% confidence
-        </span>
-        {data.decisive_evidence_ids.map((id) => (
-          <span key={id} className="rounded bg-violet-400/15 px-2 py-1 font-mono text-[10px] text-violet-100">
-            {id}
-          </span>
-        ))}
-      </div>
+    <div className={`w-[380px] rounded-md p-5 text-white ${VERDICT_FIELD[data.overall_rating]}`}>
+      <Handle type="target" position={Position.Top} />
+      <div className="text-2xl font-extrabold">{data.overall_rating}</div>
+      <p>{percent(data.confidence_score)} confidence</p>
     </div>
   ),
+};
+
+const AGENT_STROKE: Record<AgentName, string> = {
+  prosecutor: "var(--against)",
+  defender: "var(--for)",
 };
 
 function getGraph(state: DebateState): { nodes: GraphNode[]; edges: Edge[] } {
@@ -117,7 +77,7 @@ function getGraph(state: DebateState): { nodes: GraphNode[]; edges: Edge[] } {
       id: "claim",
       type: "claim",
       position: { x: 0, y: 0 },
-      data: { claim: state.raw_claim, subclaims: state.subclaims },
+      data: { claim: state.raw_claim },
     },
   ];
   const edges: Edge[] = [];
@@ -132,14 +92,13 @@ function getGraph(state: DebateState): { nodes: GraphNode[]; edges: Edge[] } {
         agent: argument.agent,
         round: argument.round_num,
         thesis: argument.thesis,
-        flaw: argument.fallacy_or_flaw,
       },
     });
     edges.push({
       id: `claim-${argumentId}`,
       source: "claim",
       target: argumentId,
-      style: { stroke: argument.agent === "prosecutor" ? "#fb7185" : "#34d399" },
+      style: { stroke: AGENT_STROKE[argument.agent] },
     });
   }
 
@@ -162,7 +121,7 @@ function getGraph(state: DebateState): { nodes: GraphNode[]; edges: Edge[] } {
           id: `${argumentId}-supports-${evidenceId}`,
           source: argumentId,
           target: evidenceId,
-          style: { stroke: argument.agent === "prosecutor" ? "#fb7185" : "#34d399" },
+          style: { stroke: AGENT_STROKE[argument.agent] },
         });
       }
     }
@@ -177,14 +136,14 @@ function getGraph(state: DebateState): { nodes: GraphNode[]; edges: Edge[] } {
         target: argument.target_evidence_id,
         animated: true,
         style: {
-          stroke: argument.agent === "prosecutor" ? "#fb7185" : "#fbbf24",
+          stroke: AGENT_STROKE[argument.agent],
           strokeDasharray: "7 5",
           strokeWidth: 2,
         },
         label: "challenges",
-        labelStyle: { fill: "#fcd34d", fontSize: 10 },
-        labelBgStyle: { fill: "#0f172a" },
-        markerEnd: { type: MarkerType.ArrowClosed, color: "#fbbf24" },
+        labelStyle: { fill: "var(--ink)", fontSize: 13 },
+        labelBgStyle: { fill: "var(--ground)" },
+        markerEnd: { type: MarkerType.ArrowClosed, color: "#80868e" },
       });
     }
   });
@@ -195,7 +154,7 @@ function getGraph(state: DebateState): { nodes: GraphNode[]; edges: Edge[] } {
         id: `claim-${evidence.id}`,
         source: "claim",
         target: evidence.id,
-        style: { stroke: "#64748b" },
+        style: { stroke: "var(--rule)" },
       });
     }
   }
@@ -214,7 +173,7 @@ function getGraph(state: DebateState): { nodes: GraphNode[]; edges: Edge[] } {
         source: evidence.id,
         target: "verdict",
         style: {
-          stroke: decisiveIds.has(evidence.id) ? "#a78bfa" : "#475569",
+          stroke: decisiveIds.has(evidence.id) ? "var(--ink)" : "var(--rule)",
           strokeWidth: decisiveIds.has(evidence.id) ? 2 : 1,
         },
       });
@@ -229,9 +188,9 @@ function getGraph(state: DebateState): { nodes: GraphNode[]; edges: Edge[] } {
 
 // Used only until React Flow has measured the rendered cards.
 const ESTIMATED_SIZE: Record<string, { width: number; height: number }> = {
-  claim: { width: 330, height: 190 },
+  claim: { width: 330, height: 110 },
   argument: { width: 290, height: 220 },
-  verdict: { width: 380, height: 260 },
+  verdict: { width: 380, height: 100 },
   evidence: { width: 250, height: 120 },
 };
 
@@ -262,7 +221,7 @@ function layoutNodes(nodes: GraphNode[], edges: Edge[]): GraphNode[] {
 }
 
 interface DebateGraphProps {
-  state: DebateState | null;
+  state: DebateState;
   onEvidenceClick: (evidence: Evidence) => void;
 }
 
@@ -271,7 +230,7 @@ export default function DebateGraph({
   onEvidenceClick,
 }: DebateGraphProps) {
   const graph = useMemo(
-    () => (state ? getGraph(state) : { nodes: [], edges: [] }),
+    () => getGraph(state),
     [state],
   );
   const [nodes, setNodes, onNodesChange] = useNodesState<GraphNode>(graph.nodes);
@@ -315,7 +274,7 @@ export default function DebateGraph({
   );
 
   return (
-    <div className="h-full min-h-[480px] w-full overflow-hidden rounded-2xl border border-line bg-[#080d18]">
+    <div className="h-[75vh] min-h-[480px] w-full overflow-hidden rounded-lg border border-rule">
       <ReactFlow
         nodes={nodes}
         edges={edges}
@@ -328,10 +287,10 @@ export default function DebateGraph({
         fitViewOptions={{ padding: 0.1 }}
         minZoom={0.1}
         maxZoom={1.5}
-        proOptions={{ hideAttribution: true }}
+        colorMode="system"
+        nodesConnectable={false}
       >
-        <Background color="#253149" gap={24} size={1} />
-        <Controls className="!border-line !bg-slate-900 [&>button]:!border-line [&>button]:!fill-slate-200 [&>button]:!bg-slate-900" />
+        <Controls showInteractive={false} />
       </ReactFlow>
     </div>
   );
