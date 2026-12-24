@@ -77,6 +77,38 @@ class SearchTests(unittest.TestCase):
                 pool,
             )
 
+    def test_each_source_gets_its_strongest_claim_score(self) -> None:
+        def score(pairs):
+            table = {
+                ("a", "c1"): ("neutral", 0.1), ("a", "c2"): ("entailment", 0.9),
+                ("b", "c1"): ("contradiction", 0.8), ("b", "c2"): ("neutral", 0.2),
+            }
+            results = []
+            for pair in pairs:
+                label, strength = table[pair]
+                scores = {"entailment": 0.0, "contradiction": 0.0, "neutral": 0.0}
+                scores["entailment" if label == "neutral" else label] = strength
+                results.append((label, scores))
+            return results
+
+        found = {
+            "q1": [{"href": "https://a.org/1", "body": "a"}],
+            "q2": [
+                {"href": "https://a.org/1/", "body": "a"},
+                {"href": "https://b.org/2", "body": "b"},
+            ],
+        }
+        with (
+            patch.object(verification_gate, "_search", side_effect=found.get),
+            patch.object(verification_gate, "_nli_results", side_effect=score),
+        ):
+            pool = verification_gate.gather_and_verify_evidence(
+                ["q1", "q2"], ["c1", "c2"], nasa_pool(), "defender"
+            )
+        self.assertEqual(list(pool), ["EV-1", "EV-2", "EV-3"])
+        self.assertEqual((pool["EV-2"].domain, pool["EV-2"].nli_label), ("a.org", "entailment"))
+        self.assertEqual((pool["EV-3"].domain, pool["EV-3"].nli_label), ("b.org", "contradiction"))
+
 
 if __name__ == "__main__":
     unittest.main()

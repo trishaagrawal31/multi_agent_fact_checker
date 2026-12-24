@@ -1,11 +1,13 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import dagre from "dagre";
 import {
   Background,
   Controls,
+  Handle,
   MarkerType,
+  Position,
   ReactFlow,
   useEdgesState,
   useNodesState,
@@ -36,10 +38,18 @@ type GraphNodeData =
   | (Evidence & Record<string, unknown>);
 type GraphNode = Node<GraphNodeData>;
 
+const targetHandle = (
+  <Handle type="target" position={Position.Top} className="!bg-slate-400" />
+);
+const sourceHandle = (
+  <Handle type="source" position={Position.Bottom} className="!bg-slate-400" />
+);
+
 const nodeTypes = {
   evidence: EvidenceNodeCard,
   claim: ({ data }: { data: ClaimData }) => (
     <div className="w-[330px] rounded-2xl border border-indigo-400/70 bg-indigo-950/90 p-5 shadow-xl">
+      {sourceHandle}
       <div className="text-[10px] font-bold uppercase tracking-[0.2em] text-indigo-300">
         Claim under review
       </div>
@@ -66,6 +76,8 @@ const nodeTypes = {
           : "border-emerald-500/60 bg-emerald-950/70"
       }`}
     >
+      {targetHandle}
+      {sourceHandle}
       <div className="text-[10px] font-bold uppercase tracking-widest text-slate-300">
         {data.agent} · round {data.round + 1}
       </div>
@@ -75,6 +87,7 @@ const nodeTypes = {
   ),
   verdict: ({ data }: { data: VerdictData }) => (
     <div className="w-[380px] rounded-2xl border border-violet-400/70 bg-violet-950/90 p-5 shadow-2xl">
+      {targetHandle}
       <div className="flex items-center justify-between gap-3">
         <span className="text-[10px] font-bold uppercase tracking-[0.2em] text-violet-300">
           Judge verdict
@@ -170,6 +183,7 @@ function getGraph(state: DebateState): { nodes: GraphNode[]; edges: Edge[] } {
         },
         label: "challenges",
         labelStyle: { fill: "#fcd34d", fontSize: 10 },
+        labelBgStyle: { fill: "#0f172a" },
         markerEnd: { type: MarkerType.ArrowClosed, color: "#fbbf24" },
       });
     }
@@ -210,33 +224,41 @@ function getGraph(state: DebateState): { nodes: GraphNode[]; edges: Edge[] } {
     }
   }
 
+  return { nodes, edges };
+}
+
+// Used only until React Flow has measured the rendered cards.
+const ESTIMATED_SIZE: Record<string, { width: number; height: number }> = {
+  claim: { width: 330, height: 190 },
+  argument: { width: 290, height: 220 },
+  verdict: { width: 380, height: 260 },
+  evidence: { width: 250, height: 120 },
+};
+
+function nodeSize(node: GraphNode): { width: number; height: number } {
+  const estimate = ESTIMATED_SIZE[node.type ?? "evidence"];
+  return {
+    width: node.measured?.width ?? estimate.width,
+    height: node.measured?.height ?? estimate.height,
+  };
+}
+
+function layoutNodes(nodes: GraphNode[], edges: Edge[]): GraphNode[] {
   const layout = new dagre.graphlib.Graph();
   layout.setDefaultEdgeLabel(() => ({}));
   layout.setGraph({ rankdir: "TB", nodesep: 36, ranksep: 76, marginx: 24, marginy: 24 });
-  nodes.forEach((node) => {
-    const dimensions =
-      node.type === "claim"
-        ? { width: 330, height: 190 }
-        : node.type === "argument"
-          ? { width: 290, height: 130 }
-          : node.type === "verdict"
-            ? { width: 380, height: 200 }
-            : { width: 250, height: 150 };
-    layout.setNode(node.id, dimensions);
-  });
+  nodes.forEach((node) => layout.setNode(node.id, nodeSize(node)));
   edges.forEach((edge) => layout.setEdge(edge.source, edge.target));
   dagre.layout(layout);
 
-  const positioned = nodes.map((node) => {
+  return nodes.map((node) => {
     const point = layout.node(node.id);
-    const width = node.type === "claim" ? 330 : node.type === "argument" ? 290 : node.type === "verdict" ? 380 : 250;
-    const height = node.type === "claim" ? 190 : node.type === "argument" ? 130 : node.type === "verdict" ? 200 : 150;
+    const { width, height } = nodeSize(node);
     return {
       ...node,
       position: { x: point.x - width / 2, y: point.y - height / 2 },
     };
   });
-  return { nodes: positioned, edges };
 }
 
 interface DebateGraphProps {
@@ -256,13 +278,34 @@ export default function DebateGraph({
   const [edges, setEdges, onEdgesChange] = useEdgesState(graph.edges);
   const [flow, setFlow] = useState<ReactFlowInstance<GraphNode> | null>(null);
 
+  const lastSizes = useRef("");
+
   useEffect(() => {
-    setNodes(graph.nodes);
+    lastSizes.current = "";
+    setNodes((current) => {
+      const measured = new Map(current.map((node) => [node.id, node.measured]));
+      return layoutNodes(
+        graph.nodes.map((node) => ({ ...node, measured: measured.get(node.id) })),
+        graph.edges,
+      );
+    });
     setEdges(graph.edges);
-    if (flow && graph.nodes.length > 0) {
-      requestAnimationFrame(() => flow.fitView({ padding: 0.2, duration: 250 }));
+  }, [graph, setEdges, setNodes]);
+
+  // Card heights depend on their text, so lay out again once they are measured.
+  // Dragging a card changes no sizes and therefore keeps its new position.
+  useEffect(() => {
+    if (!flow || nodes.length === 0 || nodes.some((node) => !node.measured?.height)) {
+      return;
     }
-  }, [flow, graph, setEdges, setNodes]);
+    const sizes = nodes
+      .map((node) => `${node.id}:${node.measured?.width}x${node.measured?.height}`)
+      .join("|");
+    if (sizes === lastSizes.current) return;
+    lastSizes.current = sizes;
+    setNodes((current) => layoutNodes(current, graph.edges));
+    requestAnimationFrame(() => flow.fitView({ padding: 0.1, duration: 250 }));
+  }, [flow, graph, nodes, setNodes]);
 
   const onNodeClick: NodeMouseHandler<GraphNode> = useCallback(
     (_event, node) => {
@@ -282,8 +325,8 @@ export default function DebateGraph({
         onNodeClick={onNodeClick}
         onInit={setFlow}
         fitView
-        fitViewOptions={{ padding: 0.2 }}
-        minZoom={0.25}
+        fitViewOptions={{ padding: 0.1 }}
+        minZoom={0.1}
         maxZoom={1.5}
         proOptions={{ hideAttribution: true }}
       >
